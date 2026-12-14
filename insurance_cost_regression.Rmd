@@ -1,0 +1,370 @@
+---
+title: "Medical Insurance Cost Prediction Model"
+author: "Kashish Kamble , Sriya Maroju"
+date: "2026-05-04"
+output:
+  html_document:
+    toc: true
+    toc_float: true
+  github_document:
+    toc: true
+---
+
+#setting up libraries and option
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE, warning = FALSE, message = FALSE,
+                      fig.path = "figures/", dpi = 150)
+
+library(tidyverse)
+library(ggplot2)
+library(dplyr)
+library(lmtest)
+library(car)
+```
+
+
+# Loading the dataset
+
+```{r}
+# load dataset (path is relative to the project folder)
+insurance <- read.csv("data/insurance.csv")
+
+# view data
+head(insurance)
+str(insurance)
+summary(insurance)
+```
+
+
+#checking missing values in the data
+```{r}
+cat("Missing values in each column:\n")
+colSums(is.na(insurance))
+```
+
+#converting categorical variables to factors
+```{r}
+insurance$sex <- as.factor(insurance$sex)
+insurance$smoker <- as.factor(insurance$smoker)
+insurance$region <- as.factor(insurance$region)
+
+str(insurance)
+```
+
+#Descriptive Analysis 
+```{r}
+summary(insurance[, c("age", "bmi", "children", "charges")])
+```
+
+# mode of categorical variables
+```{r}
+get_mode <- function(x) {
+  ux <- unique(x)
+  ux[which.max(tabulate(match(x, ux)))]
+}
+
+cat("Mode of sex:", as.character(get_mode(insurance$sex)), "\n")
+cat("Mode of smoker:", as.character(get_mode(insurance$smoker)), "\n")
+cat("Mode of region:", as.character(get_mode(insurance$region)), "\n")
+```
+
+#Exploratory Data Analysis
+#Histogram of charges
+```{r charges-histogram}
+ggplot(insurance, aes(x = charges)) +
+  geom_histogram(bins = 30, fill = "steelblue", color = "white") +
+  labs(
+    title = "Distribution of Medical Insurance Charges",
+    x = "Charges",
+    y = "Frequency"
+  ) +
+  theme_minimal()
+```
+
+#Boxplot of charges
+```{r charges-boxplot}
+boxplot(
+  insurance$charges,
+  main = "Boxplot of Insurance Charges",
+  ylab = "Charges",
+  col = "lightblue"
+)
+```
+
+# Boxplot of insurance vs other variables
+```{r numeric-boxplots, fig.width=10, fig.height=8}
+par(mfrow = c(2, 2), mar = c(4, 4, 2, 1))
+
+boxplot(insurance$age, main = "Age", ylab = "Years", col = "steelblue")
+boxplot(insurance$bmi, main = "BMI", ylab = "BMI", col = "darkgreen")
+boxplot(insurance$children, main = "Children", ylab = "Count", col = "orange")
+boxplot(insurance$charges, main = "Charges", ylab = "Dollars", col = "coral")
+```
+
+#charges by categorical values
+```{r charges-by-category, fig.width=12, fig.height=5}
+par(mfrow = c(1, 3))
+
+boxplot(charges ~ smoker, data = insurance,
+        main = "Charges by Smoking Status",
+        xlab = "Smoker", ylab = "Charges ($)",
+        col = c("lightblue", "salmon"))
+
+boxplot(charges ~ sex, data = insurance,
+        main = "Charges by Sex",
+        xlab = "Sex", ylab = "Charges ($)",
+        col = c("pink", "lightblue"))
+
+boxplot(charges ~ region, data = insurance,
+        main = "Charges by Region",
+        xlab = "Region", ylab = "Charges ($)",
+        col = c("lightgreen", "lightblue", "salmon", "wheat"))
+```
+#Outlier detection using IQR
+```{r}
+Q1 <- quantile(insurance$charges, 0.25)
+Q3 <- quantile(insurance$charges, 0.75)
+IQR_val <- Q3 - Q1
+
+lower_bound <- Q1 - 1.5 * IQR_val
+upper_bound <- Q3 + 1.5 * IQR_val
+
+outliers <- insurance[insurance$charges < lower_bound | insurance$charges > upper_bound, ]
+
+cat("Number of outliers in charges:", nrow(outliers), "\n")
+cat("Percentage of outliers:", round(nrow(outliers) / nrow(insurance) * 100, 2), "%\n")
+cat("Lower bound:", round(lower_bound, 2), "\n")
+cat("Upper bound:", round(upper_bound, 2), "\n")
+```
+#Scatterplots
+```{r scatterplots, fig.width=10, fig.height=8}
+par(mfrow = c(2, 2), mar = c(4,4,2,1))
+
+plot(insurance$age, insurance$charges,
+     main = "Charges vs Age",
+     xlab = "Age", ylab = "Charges ($)",
+     col = "steelblue", pch = 19, cex = 0.5)
+abline(lm(charges ~ age, data = insurance), col = "red", lwd = 2)
+
+plot(insurance$bmi, insurance$charges,
+     main = "Charges vs BMI",
+     xlab = "BMI", ylab = "Charges ($)",
+     col = "darkgreen", pch = 19, cex = 0.5)
+abline(lm(charges ~ bmi, data = insurance), col = "red", lwd = 2)
+
+plot(insurance$children, insurance$charges,
+     main = "Charges vs Children",
+     xlab = "Children", ylab = "Charges ($)",
+     col = "orange", pch = 19, cex = 0.5)
+abline(lm(charges ~ children, data = insurance), col = "red", lwd = 2)
+
+plot(insurance$age, insurance$charges,
+     main = "Charges vs Age by Smoking Status",
+     xlab = "Age", ylab = "Charges ($)",
+     col = ifelse(insurance$smoker == "yes", "red", "blue"),
+     pch = 19, cex = 0.5)
+
+legend("topleft",
+       legend = c("Non-Smoker", "Smoker"),
+       col = c("blue", "red"),
+       pch = 19)
+```
+
+#linear regression model
+```{r}
+model <- lm(charges ~ age + bmi + children + sex + smoker + region,
+                     data = insurance)
+
+summary(model)
+# Model Performance Interpretation
+model_summary1 <- summary(model)
+
+cat("\n--- Model Performance ---\n")
+cat("R-squared:", round(model_summary1$r.squared, 4), "\n")
+cat("Adjusted R-squared:", round(model_summary1$adj.r.squared, 4), "\n")
+
+cat("\nInterpretation:\n")
+cat("This model explains the variation in insurance charges using demographic and health variables.\n")
+cat("The adjusted R-squared gives a more reliable measure by penalizing unnecessary predictors.\n")
+```
+
+#Q1-- Adjusted R-SQUARED of model
+```{r}
+adj_r2 <- summary(model)$adj.r.squared
+
+cat("Adjusted R-squared of model:", round(adj_r2, 4), "\n")
+cat("Interpretation: The model explains", round(adj_r2 * 100, 2),
+    "% of the variation in insurance charges after adjusting for the number of predictors.\n")
+```
+
+#Q2-- Normal Q-Q Plot of model
+```{r qq-plot}
+standardized_residuals <- rstandard(model)
+
+qqnorm(standardized_residuals,
+       main = "Normal Q-Q Plot of Standardized Residuals (Model)")
+qqline(standardized_residuals, col = "red", lwd = 2)
+
+within_range <- sum(standardized_residuals >= -2.5 & standardized_residuals <= 2.5)
+
+cat("Residuals within [-2.5, 2.5]:", within_range, "out of",
+    length(standardized_residuals), "\n")
+cat("Percentage:", round(within_range / length(standardized_residuals) * 100, 2), "%\n")
+```
+#The Q-Q plot is used to assess whether standardized residuals are approximately normally distributed.
+
+#Q3 -- Residuals vs Fitted Plot and Breusch-Pagan test 
+```{r residuals-vs-fitted}
+plot(fitted(model), residuals(model),
+     main = "Residuals vs Fitted Values (Model)",
+     xlab = "Fitted Values",
+     ylab = "Residuals",
+     col = "steelblue",
+     pch = 19,
+     cex = 0.5)
+
+abline(h = 0, col = "red", lwd = 2)
+lines(lowess(fitted(model), residuals(model)), col = "darkred", lwd = 2)
+
+```
+```{r}
+bp_test <- bptest(model)
+
+print(bp_test)
+
+if (bp_test$p.value < 0.05) {
+  cat("There is evidence of heteroscedasticity in the model.\n")
+} else {
+  cat("There is no significant evidence of heteroscedasticity in the model.\n")
+}
+
+```
+#Q4 -- Multicollinearity check using VIF
+```{r}
+vif_values <- vif(model)
+print(vif_values)
+
+
+if (all(vif_values < 5)) {
+  cat("All VIF values are below 5, so multicollinearity is not a concern.\n")
+} else if (all(vif_values < 10)) {
+  cat("All VIF values are below 10, so multicollinearity is acceptable.\n")
+} else {
+  cat("Some VIF values are above 10, so multicollinearity may be a problem.\n")
+}
+
+```
+
+
+#Interpretation
+```{r}
+cat("\nModel Diagnostics Interpretation:\n")
+cat("The residual plots help check whether the assumptions of linear regression are reasonably satisfied.\n")
+cat("If residuals are randomly scattered around zero, it suggests linearity and constant variance are acceptable.\n")
+cat("The QQ plot helps assess whether residuals are approximately normally distributed.\n")
+cat("The Breusch-Pagan test evaluates heteroscedasticity, and the VIF values help detect multicollinearity among predictors.\n")
+cat("Together, these diagnostics indicate whether the regression model is statistically reliable for inference and prediction.\n")
+```
+
+#Q5 -- FINAL MODEL EQUATION
+```{r}
+coefs <- coef(model)
+round(coefs, 4)
+```
+#Q6 -- Interpretation of Model Coefficients
+```{r}
+coefs <- coef(model)
+
+cat("1. Age: Holding all other variables constant, each additional year of age is associated with an increase of about $",
+    round(coefs["age"], 2), " in annual insurance charges.\n\n", sep = "")
+
+cat("2. BMI: Holding all other variables constant, each one-unit increase in BMI is associated with an increase of about $",
+    round(coefs["bmi"], 2), " in annual insurance charges.\n\n", sep = "")
+
+cat("3. Children: Holding all other variables constant, each additional child is associated with an increase of about $",
+    round(coefs["children"], 2), " in annual insurance charges.\n\n", sep = "")
+
+cat("4. Sex (Male vs Female): Holding all other variables constant, males are expected to have about $",
+    round(abs(coefs["sexmale"]), 2), ifelse(coefs["sexmale"] < 0, " lower", " higher"),
+    " annual insurance charges than females.\n\n", sep = "")
+
+cat("5. Smoker (Yes vs No): Holding all other variables constant, smokers are expected to have about $",
+    round(coefs["smokeryes"], 2), " higher annual insurance charges than non-smokers.\n\n", sep = "")
+
+cat("6. Region Northwest vs Northeast: Holding all other variables constant, the Northwest region is associated with about $",
+    round(abs(coefs["regionnorthwest"]), 2), ifelse(coefs["regionnorthwest"] < 0, " lower", " higher"),
+    " annual insurance charges than the Northeast.\n\n", sep = "")
+
+cat("7. Region Southeast vs Northeast: Holding all other variables constant, the Southeast region is associated with about $",
+    round(abs(coefs["regionsoutheast"]), 2), ifelse(coefs["regionsoutheast"] < 0, " lower", " higher"),
+    " annual insurance charges than the Northeast.\n\n", sep = "")
+
+cat("8. Region Southwest vs Northeast: Holding all other variables constant, the Southwest region is associated with about $",
+    round(abs(coefs["regionsouthwest"]), 2), ifelse(coefs["regionsouthwest"] < 0, " lower", " higher"),
+    " annual insurance charges than the Northeast.\n", sep = "")
+```
+
+#Key Insights
+```{r}
+cat("Key Insights:\n")
+cat("• Smoking is the strongest predictor of insurance charges.\n")
+cat("• Age and BMI also have meaningful positive relationships with charges.\n")
+cat("• The original multiple linear regression model explains about 74.94% of the variation in insurance charges.\n")
+cat("• Regional and gender differences exist, but their effects are smaller than smoking, age, and BMI.\n")
+```
+## Business Insights
+The regression results provide useful business insights for insurance pricing and risk management. First, smoking appears to be one of the strongest drivers of medical charges, indicating that individuals with smoking habits are associated with substantially higher healthcare costs. This suggests that insurance providers may need to apply more accurate risk-based premium strategies for such policyholders.
+
+Second, BMI and age also contribute positively to insurance expenses, which indicates that older individuals and those with higher body mass index are more likely to generate higher medical costs. This can help insurers design targeted wellness and preventive healthcare programs for high-risk customer groups.
+
+Third, demographic and health-related variables can help firms improve cost prediction and pricing accuracy. Better prediction models allow insurers to reduce uncertainty, manage claim risk more effectively, and make more informed decisions in policy design.
+
+Overall, the model shows that customer lifestyle and health characteristics play a critical role in determining insurance charges, making predictive analytics valuable for both operational and strategic decision-making in the insurance industry.
+
+
+## Limitations
+This analysis has a few limitations. First, the dataset includes only a limited set of predictors such as age, BMI, smoking status, sex, and region, while other potentially important variables such as medical history, exercise habits, income, and pre-existing conditions are not included.
+
+Second, the regression model assumes a linear relationship between predictors and insurance charges. In reality, medical costs may be influenced by more complex non-linear interactions that are not fully captured by a simple linear model.
+
+Third, the dataset size is relatively limited, which may restrict the generalizability of the findings to broader populations. The model may perform differently when applied to larger or more diverse datasets.
+
+Finally, the analysis is based on historical data, so the relationships identified may not fully reflect future changes in healthcare pricing, inflation, or insurance policies.
+
+
+#Recommendations
+```{r}
+cat("Recommendations:\n")
+cat("• Insurance companies should focus on smoking-related risk because smoking has the largest effect on charges.\n")
+cat("• Preventive health programs that encourage healthy BMI and lifestyle choices may help reduce future costs.\n")
+cat("• The original regression model is useful for interpretation, but heteroscedasticity should be noted as a limitation.\n")
+cat("• Future models could include variables such as medical history, exercise habits, and occupation to improve predictive accuracy.\n")
+```
+
+
+#Appendix - for first 100 Observations
+```{r}
+head(insurance, 100)
+```
+
+
+
+## Conclusion
+This project developed a multiple linear regression model to predict medical insurance charges using demographic and lifestyle-related variables. The analysis showed that factors such as smoking status, BMI, age, and other personal characteristics significantly influence insurance costs.
+
+The findings suggest that smoking is one of the most important predictors of higher medical charges, while BMI and age also have a meaningful positive effect. These results highlight how predictive analytics can help insurance companies better understand customer risk profiles and improve pricing decisions.
+
+In addition to building the model, diagnostic tests were conducted to evaluate the validity of regression assumptions. These checks improve confidence in the reliability of the model and its interpretation.
+
+Overall, this project demonstrates that data analytics can be effectively applied in the healthcare insurance domain to support cost prediction, risk assessment, and business decision-making. With additional variables and more advanced modeling techniques, future work could further improve predictive performance and practical usefulness.
+
+```{r}
+# model
+adj_r2_final <- summary(model)$adj.r.squared
+
+cat("Adjusted R-squared of model:", round(adj_r2_final, 4), "\n")
+cat("Interpretation: The final model explains", round(adj_r2_final * 100, 2),
+    "% of the variation in insurance charges after adjusting for the number of predictors.\n")
+```
+
+
